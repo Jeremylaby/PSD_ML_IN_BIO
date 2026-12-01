@@ -1,12 +1,15 @@
+import argparse
 import random
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 MEMBERS_PER_CLUSTER = 10
 SPLIT_PROTEINS = {"train": 4000, "eval": 500, "test": 500}
 SEED = 42
 
 
-def split_clusters(input_path: str = "filtered_ids.txt", output_dir: str = "splits") -> None:
+def split_clusters(input_path: str | Path = ROOT / "data" / "clusters" / "filtered_ids.txt", output_dir: str | Path = ROOT / "splited_protein_ids", force: bool = False) -> None:
 	rng = random.Random(SEED)
 
 	# 1. Select clusters with at least MEMBERS_PER_CLUSTER members
@@ -22,7 +25,11 @@ def split_clusters(input_path: str = "filtered_ids.txt", output_dir: str = "spli
 		raise ValueError(f"Need {needed} clusters, got {len(clusters)}")
 
 	out = Path(output_dir)
-	out.mkdir(exist_ok=True)
+	# Pliki z ID wskazują na dane w Azure - nie nadpisujemy ich przypadkiem.
+	existing = [out / name for name in ("splits.tsv", *(f"{s}.txt" for s in SPLIT_PROTEINS)) if (out / name).exists()]
+	if existing and not force:
+		raise FileExistsError(f"{', '.join(str(p) for p in existing)} already exist; use --force or another output directory")
+	out.mkdir(parents=True, exist_ok=True)
 	start = 0
 	with (out / "splits.tsv").open("w", encoding="utf-8") as f_tsv:
 		f_tsv.write("protein_id\tcluster\tsplit\n")
@@ -39,4 +46,9 @@ def split_clusters(input_path: str = "filtered_ids.txt", output_dir: str = "spli
 
 
 if __name__ == "__main__":
-	split_clusters()
+	parser = argparse.ArgumentParser(description="Assign whole clusters to train/eval/test (seed 42).")
+	parser.add_argument("input", nargs="?", default=ROOT / "data" / "clusters" / "filtered_ids.txt")
+	parser.add_argument("output_dir", nargs="?", default=ROOT / "splited_protein_ids")
+	parser.add_argument("--force", action="store_true", help="overwrite an existing split")
+	args = parser.parse_args()
+	split_clusters(args.input, args.output_dir, args.force)

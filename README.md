@@ -44,6 +44,22 @@ uv run dvc pull
 This restores the version of `data/` referenced by `data.dvc`. To get an updated
 dataset later, run `git pull` followed by `uv run dvc pull`.
 
+### Rebuild the split from scratch
+
+The committed split in `splited_protein_ids/` was made around 2026-10-28 from a
+version of `clusters-by-entity-50.txt` that was not saved; RCSB regenerates the
+file every week, so it cannot be rebuilt exactly.
+For a new split, record the cluster file version first:
+
+```sh
+uv run python utils/download_clusters.py   # -> data/clusters/ + splited_protein_ids/clusters_source.json
+uv run python utils/parse.py               # -> data/clusters/filtered_ids.txt
+uv run python utils/split.py --force       # -> splited_protein_ids/ (seed 42)
+```
+
+`split.py` refuses to overwrite an existing split without `--force`, because the
+structures in Azure belong to the committed one.
+
 ### Download structures from PDB
 
 To download the structures directly from PDB instead, run:
@@ -81,6 +97,22 @@ standard parent) from `data/protein_data/{split}/{PDB}.cif` and writes
 `data/fasta/{split}.fasta`. Only the file header is parsed, the coordinates are
 skipped. A full run takes about 5 minutes.
 
+### Extract reference chains
+
+```sh
+uv run python utils/extract_chains.py             # or: ... test -j 8
+```
+
+Writes one reference structure per ID to `data/chains/{split}/{ID}.pdb` and a
+summary `data/chains/{split}/chains.tsv`. Residues are numbered by
+`label_seq_id`, so residue *i* in the reference is the *i*-th letter in
+`data/fasta/{split}.fasta` and the *i*-th CA of a prediction; unobserved residues
+are simply missing. One chain per ID (the chain of the entity with the most
+observed CA atoms), first model only, no hydrogens, chain renamed to `A`, all
+residues written as `ATOM`. `chains.tsv` lists the chosen chain, the observed
+residue range and `sequence_mismatches` (residues that differ from the FASTA;
+should be 0).
+
 ### Upload a new dataset version
 
 After downloading or changing data, publish it to Azure and record its version:
@@ -111,8 +143,13 @@ Each run is saved to its own folder (`outputs/` is ignored by Git):
 ```
 outputs/run_<timestamp>/
   predicted.pdb   # CA-only structure, one MODEL per protein
+  models/<ID>.pdb # the same, one file per protein (input for evaluation)
   info.json       # run metadata
 ```
+
+Evaluation tools (TMscore, OpenStructure) read only the first model of a file,
+so use `models/`. Disable it with `--no-per-protein`; with `-o file.pdb` the
+folder is `file_models/`.
 
 `info.json` stores the input file, parameters (`max_len`, `batch_size`, `seed`;
 when no `--seed` is given a random one is drawn and recorded, so every run can
@@ -121,6 +158,7 @@ be repeated), Python/torch versions and one entry per protein:
 - indices: `fasta_index` (position in the input FASTA, from 0), `pdb_model`
   (number of its `MODEL` block, from 1), `batch_index`, `position_in_batch`;
 - lengths: `sequence_length`, `processed_length` (CA atoms written), `truncated`;
+- `model_file`: the protein's file in `models/` (or `null`);
 - `source`: for IDs from `splited_protein_ids/splits.tsv` the split, sequence
   cluster, PDB entry, entity, local CIF file and RCSB link; for other sequences
   only `{"in_dataset": false}`.

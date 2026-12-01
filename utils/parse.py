@@ -1,10 +1,14 @@
+import argparse
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLUSTERS_DIR = ROOT / "data" / "clusters"
 
 EXCLUDED_PREFIXES = ("AF_", "MA_")
 MIN_CLUSTER_SIZE = 10
 
 
-def filter_ids(input_path: str = "ids.txt", output_path: str = "filtered_ids.txt") -> None:
+def filter_ids(input_path: str | Path = CLUSTERS_DIR / "clusters-by-entity-50.txt", output_path: str | Path = CLUSTERS_DIR / "filtered_ids.txt") -> None:
 	input_file = Path(input_path)
 	output_file = Path(output_path)
 
@@ -19,4 +23,8 @@ def filter_ids(input_path: str = "ids.txt", output_path: str = "filtered_ids.txt
 
 
 if __name__ == "__main__":
-	filter_ids()
+	parser = argparse.ArgumentParser(description="Drop AF_/MA_ IDs and clusters with fewer than 10 members.")
+	parser.add_argument("input", nargs="?", default=CLUSTERS_DIR / "clusters-by-entity-50.txt")
+	parser.add_argument("output", nargs="?", default=CLUSTERS_DIR / "filtered_ids.txt")
+	args = parser.parse_args()
+	filter_ids(args.input, args.output)

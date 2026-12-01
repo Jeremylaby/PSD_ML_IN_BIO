@@ -112,3 +112,25 @@ def test_same_seed_same_coordinates(tmp_path):
     predict(str(fasta), str(a), seed=42)
     predict(str(fasta), str(b), seed=42)
     assert a.read_text() == b.read_text()
+
+
+def test_per_protein_files(tmp_path):
+    import json
+
+    fasta = tmp_path / "in.fasta"
+    # "x/y" needs a safe file name, the repeated "a" must not overwrite the first one.
+    fasta.write_text(">a\nACDEFG\n>x/y\nMK\n>a\nGGG\n")
+    out, models, info_path = tmp_path / "out.pdb", tmp_path / "models", tmp_path / "info.json"
+    predict(str(fasta), str(out), max_len=4, seed=0, info_path=str(info_path), models_dir=str(models))
+
+    assert sorted(p.name for p in models.iterdir()) == ["a.pdb", "a_1.pdb", "x_y.pdb"]
+    lines = (models / "a.pdb").read_text().splitlines()
+    assert not any(l.startswith(("MODEL", "ENDMDL")) for l in lines)
+    assert [int(l[22:26]) for l in lines if l.startswith("ATOM")] == [1, 2, 3, 4]  # truncated to D
+    assert lines[-1] == "END"
+
+    # The same coordinates as the matching MODEL block of the combined file.
+    combined = [l for l in out.read_text().splitlines() if l.startswith("ATOM")]
+    assert [l for l in lines if l.startswith("ATOM")] == combined[:4]
+    files = [p["model_file"] for p in json.loads(info_path.read_text())["proteins"]]
+    assert [f.rsplit("/", 1)[-1] for f in files] == ["a.pdb", "x_y.pdb", "a_1.pdb"]

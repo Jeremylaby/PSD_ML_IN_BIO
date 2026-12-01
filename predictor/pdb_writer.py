@@ -1,5 +1,6 @@
 """Write CA-only PDB files following the wwPDB v3.3 ATOM record format."""
 
+import re
 from pathlib import Path
 from typing import TextIO
 
@@ -25,17 +26,22 @@ def format_ca_atom(serial: int, res_name: str, chain_id: str, res_seq: int,
     )
 
 
-def write_model(handle: TextIO, model_id: int, sequence: str, coords: torch.Tensor,
-                chain_id: str = "A") -> None:
-    """Write one MODEL block with one CA record per processed residue."""
+def write_chain(handle: TextIO, sequence: str, coords: torch.Tensor, chain_id: str = "A") -> None:
+    """Write one CA record per processed residue, followed by TER."""
     sequence = normalize(sequence)[: len(coords)]
-    # Każde białko z pliku FASTA trafia do osobnego bloku MODEL ... ENDMDL.
-    handle.write(f"MODEL     {model_id:>4}\n")
     for i, (aa, (x, y, z)) in enumerate(zip(sequence, coords.tolist()), start=1):
         handle.write(format_ca_atom(i, THREE_LETTER[aa], chain_id, i, x, y, z) + "\n")
     if sequence:
         last = THREE_LETTER[sequence[-1]]
         handle.write(f"{'TER':<6}{len(sequence) + 1:>5}      {last:>3} {chain_id:1}{len(sequence):>4}\n")
+
+
+def write_model(handle: TextIO, model_id: int, sequence: str, coords: torch.Tensor,
+                chain_id: str = "A") -> None:
+    """Write one MODEL block with one CA record per processed residue."""
+    # Każde białko z pliku FASTA trafia do osobnego bloku MODEL ... ENDMDL.
+    handle.write(f"MODEL     {model_id:>4}\n")
+    write_chain(handle, sequence, coords, chain_id)
     handle.write("ENDMDL\n")
 
 
@@ -47,3 +53,27 @@ def write_pdb(path: str | Path, records: list[tuple[str, str, torch.Tensor]]) ->
         for model_id, (_, sequence, coords) in enumerate(records, start=1):
             write_model(handle, model_id, sequence, coords)
         handle.write("END\n")
+
+
+def write_single_pdb(path: str | Path, seq_id: str, sequence: str, coords: torch.Tensor) -> None:
+    """Write one protein as a plain single-chain PDB file (no MODEL block).
+
+    Evaluation tools (TMscore, OpenStructure) read only the first model of a
+    file, so every protein needs its own file.
+    """
+    with open(path, "w", encoding="ascii") as handle:
+        handle.write(f"REMARK   1 {seq_id}"[:80] + "\n")
+        write_chain(handle, sequence, coords)
+        handle.write("END\n")
+
+
+def model_filename(seq_id: str, taken: set[str]) -> str:
+    """File name for one protein: its ID with unsafe characters replaced, unique in ``taken``."""
+    # ID z FASTA może zawierać "/" lub spacje - takich znaków nie chcemy w nazwie pliku.
+    base = re.sub(r"[^A-Za-z0-9_.-]", "_", seq_id) or "protein"
+    name, suffix = f"{base}.pdb", 1
+    while name in taken:  # powtórzone ID w FASTA nie nadpisują się nawzajem
+        name = f"{base}_{suffix}.pdb"
+        suffix += 1
+    taken.add(name)
+    return name
