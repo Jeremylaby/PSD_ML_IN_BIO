@@ -2,6 +2,8 @@
 # The whole data/ folder (CIF structures, FASTA files) lives in Azure via DVC.
 # Git only keeps data.dvc, which points to the right data version.
 /data/protein_data/
+/data/chains/
+/data/clusters/
 
 # Structure files anywhere else in the repo are too big for Git
 *.cif
@@ -39,3 +41,6 @@ dist/
 # --- Secrets ----------------------------------------------------------------------
 .env
 # DVC keeps the Azure key in .dvc/config.local (ignored by .dvc/.gitignore)
+
+# --- Evaluation tools (scripts/install_tools.sh) -------------------------------
+/tools/bin/

@@ -206,6 +206,54 @@ Run the tests with:
 uv run pytest
 ```
 
+## Evaluation (Meeting 4)
+
+Results and their explanation: [`docs/m4_evaluation.md`](docs/m4_evaluation.md).
+
+### Tools
+
+```sh
+scripts/install_tools.sh
+```
+
+- **TMscore** (RMSD, TM-score, GDT_TS) is compiled from the Zhang lab C++ source
+  into `tools/bin/TMscore` (needs `g++`).
+- **OpenStructure** (CA-only lDDT) runs from its official Docker image, so
+  Docker must be running. On Apple Silicon the amd64 image runs under emulation.
+
+### Evaluate predictions
+
+```sh
+uv run python -m evaluation.evaluate <pred_dir> data/chains/test -o results/<method>.csv
+```
+
+`<pred_dir>` holds one `<ID>.pdb` per protein (`models/` of a predictor run).
+For every reference chain in `data/chains/test/` (see
+[Extract reference chains](#extract-reference-chains)) it writes:
+
+- `<method>.csv` - `proteinID,RMSD,TM_score,GDT_TS,lDDT`;
+- `<method>_details.csv` - plus `n_reference` (observed residues),
+  `n_common` (residues paired with the prediction), `coverage` and `error`;
+- `<method>.json` - inputs, tool versions, mean and median of every metric.
+
+Residues are paired **by residue number** in both tools, which is why the
+reference chains are numbered by FASTA position. Scores are normalized by the
+reference. `--no-lddt` skips OpenStructure (no Docker needed).
+
+Docker can only mount folders shared with it (by default `/Users`, not the
+macOS temp folder), so keep predictions and references inside the repository.
+
+### Reproduce Meeting 4
+
+```sh
+scripts/run_m4.sh
+```
+
+Extracts the test reference chains, runs the random predictor (seed 0), creates
+control predictions (reference + Gaussian noise, `evaluation/controls.py`) and
+evaluates all of them into `results/m4/`, then draws the figures in
+`docs/figures/` (`scripts/plot_m4.py`).
+
 ## Original assignment and reference snippets
 
 Protein structure prediction

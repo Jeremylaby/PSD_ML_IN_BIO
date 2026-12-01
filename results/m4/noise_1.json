@@ -1,0 +1,33 @@
+{
+  "created": "2026-12-01T16:33:00",
+  "predictions": "outputs/m4/controls/noise_1",
+  "references": "data/chains/test",
+  "tools": {
+    "TMscore": "tools/bin/TMscore",
+    "OpenStructure": "registry.scicore.unibas.ch/schwede/openstructure:latest"
+  },
+  "n_proteins": 500,
+  "n_failed": 0,
+  "summary": {
+    "RMSD": {
+      "n": 500,
+      "mean": 1.7188,
+      "median": 1.725
+    },
+    "TM_score": {
+      "n": 500,
+      "mean": 0.8591,
+      "median": 0.91
+    },
+    "GDT_TS": {
+      "n": 500,
+      "mean": 0.7514,
+      "median": 0.7473
+    },
+    "lDDT": {
+      "n": 500,
+      "mean": 0.6584,
+      "median": 0.6581
+    }
+  }
+}
