@@ -74,3 +74,27 @@ def test_evaluate_perfect_and_missing_prediction(tmp_path):
         ]
     assert info["n_failed"] == 1 and info["summary"]["TM_score"]["mean"] == 1.0
     assert json.loads(out.with_suffix(".json").read_text())["n_proteins"] == 2
+
+
+def test_rigid_transform_is_a_rotation():
+    from evaluation.controls import random_rigid_transform
+
+    rotation, shift = random_rigid_transform(np.random.default_rng(0))
+    assert np.allclose(rotation @ rotation.T, np.eye(3))
+    assert np.isclose(np.linalg.det(rotation), 1.0)
+    assert np.all(np.abs(shift) <= 50)
+
+
+@needs_tmscore
+def test_rotated_and_shifted_reference_is_perfect(tmp_path):
+    from evaluation.controls import random_rigid_transform
+
+    ref_dir, pred_dir = tmp_path / "ref", tmp_path / "pred"
+    ref_dir.mkdir(), pred_dir.mkdir()
+    write_helix(ref_dir / "P1_1.pdb")
+    rng = np.random.default_rng(0)
+    write_noisy_copy(ref_dir / "P1_1.pdb", pred_dir / "P1_1.pdb", 0.0, rng, random_rigid_transform(rng))
+
+    assert read_ca(pred_dir / "P1_1.pdb")[0][2].tolist() != read_ca(ref_dir / "P1_1.pdb")[0][2].tolist()
+    row = evaluate(pred_dir, ref_dir, jobs=1, lddt=False)[0]
+    assert row["RMSD"] < 0.01 and row["TM_score"] > 0.999 and row["GDT_TS"] == 1.0

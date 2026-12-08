@@ -1,173 +1,134 @@
 # PSP Evaluation
 
-In this stage we built the evaluation for protein structure prediction. We
-compare a predicted structure with the reference structure from the PDB and
-compute four metrics: RMSD, TM-score, GDT_TS and lDDT. We tested it on the
-random predictor from the previous stage, on 500 proteins from the test set.
+We evaluated predicted structures with four metrics, on three kinds of
+predictions compared with the ground truth from the PDB:
 
-## Key points
+- the ground truth itself, randomly rotated and shifted,
+- the ground truth with added noise,
+- our dummy model, which draws random coordinates regardless of the sequence.
 
-- The output is a CSV file `proteinID,RMSD,TM_score,GDT_TS,lDDT`. The first
-  three metrics are computed by the TMscore program and lDDT by OpenStructure,
-  as required by the assignment.
-- The main pitfall is residue numbering. TMscore pairs residues by their
-  numbers, and crystal structures are often missing the chain ends or loops.
-  So we number the reference so that residue *i* matches the *i*-th letter of
-  the sequence we predict from. Otherwise we would compare the wrong residues.
-- To check that the metrics themselves are computed correctly, we used the
-  reference structures with added noise. The results are exactly what we
-  expected: without noise everything is perfect, and the more noise, the worse
-  the scores.
-- The random predictor behaves as it should. Its mean TM-score is 0.105 and no
-  protein exceeds 0.17, the threshold below which similarity is random.
+All metrics use CA atoms only, on 500 proteins from the test set. Per-protein
+results are saved as `proteinID,RMSD,TM_score,GDT_TS,lDDT` in
+[`results/m4/`](../results/m4/).
+
+## Ground truth
+
+The ground truth is one chain per protein, cut out of its PDB mmCIF file.
+Residues are numbered by their position in the sequence, so residue *i* of the
+reference matches the *i*-th predicted atom; residues not resolved in the
+crystal are simply missing.
+
+## Predictions
+
+Besides one `predicted.pdb` with all proteins as `MODEL` blocks, the predictor
+writes every protein to its own file `models/<ID>.pdb`. TMscore and
+OpenStructure read only the first model of a file, and separate files with the
+same names as the references make it easy to pair each prediction with its
+ground truth.
 
 ## Metrics
 
-All metrics use CA atoms only, because that is all the predictor outputs.
+- **RMSD** (Å, lower is better) – *how far off are we on average?*
+  The average distance between matching atoms after superimposing the two
+  structures.
 
-- **RMSD** is the average distance between matching atoms after superimposing
-  the two structures, in ångströms. Lower is better. It is intuitive, but a
-  single misplaced loop can inflate it for the whole protein, so it is not
-  enough on its own.
-- **TM-score** also superimposes the structures, but it is robust to local
-  errors and depends much less on protein length. It ranges from 0 to 1.
-  Below 0.17 the similarity is random, above 0.5 the fold is the same.
-- **GDT_TS** tells what fraction of the protein is close to the reference,
-  averaged over the 1, 2, 4 and 8 Å thresholds. It is the main metric of the
-  CASP competition. Range 0 to 1.
-- **lDDT** does not superimpose the structures. Instead it checks whether the
-  distances between neighbouring atoms match the reference. It measures local
-  accuracy and does not penalize domains placed wrongly relative to each other.
-  AlphaFold's pLDDT is based on it. Range 0 to 1.
+  ```
+  RMSD = √( (1/N) · Σᵢ dᵢ² )
+  ```
 
-## What we had to watch out for
+- **TM-score** (0–1, higher is better) – *is the overall shape right?*
+  Also superimposes the structures, but is robust to local errors and
+  comparable across protein lengths. Below 0.17 the similarity is random,
+  above 0.5 the fold is the same.
 
-**Residue numbering.** The sequence we predict from is the full protein
-sequence, but some residues are not visible in the crystal. So when extracting
-the reference structure we number residues by their position in the sequence,
-and residues without coordinates are simply absent. We checked that for all
-500 proteins the residues match the sequence. Most proteins have almost the
-whole sequence resolved, but several dozen have less than half:
+  ```
+  TM-score = max (1/L) · Σᵢ 1 / (1 + (dᵢ/d₀)²),   d₀ = 1.24 · ∛(L − 15) − 1.8
+  ```
 
-![Fraction of the sequence with coordinates in the reference](figures/m4_coverage.png)
+- **GDT_TS** (0–1, higher is better) – *what fraction of the protein is in
+  place?* The fraction of residues within 1, 2, 4 and 8 Å of the reference,
+  averaged over the thresholds. For example, if 30% of residues are within
+  1 Å, 50% within 2 Å, 70% within 4 Å and 90% within 8 Å, then
+  GDT_TS = (0.3 + 0.5 + 0.7 + 0.9) / 4 = 0.6. The main metric of the CASP
+  competition.
 
-**Several copies of the same chain.** Almost half of the proteins appear in
-their structure as several identical copies. The predictor returns one, so we
-compare it with the copy that has the most resolved residues.
+  ```
+  GDT_TS = (P₁ + P₂ + P₄ + P₈) / 4
+  ```
 
-**Long proteins.** The predictor truncates sequences to 1024 residues, which
-affects 21 test proteins. The missing residues lower TM-score, GDT_TS and lDDT,
-because these metrics are computed against the whole reference. RMSD does not
-see this, because it only uses the residues present in both structures.
+- **lDDT** (0–1, higher is better) – *are the local details right?*
+  Does not superimpose the structures; it checks whether distances between
+  neighbouring atoms match the reference, so it measures local accuracy.
 
-**Unusual chain ends.** A few peptides have chemical groups without a CA atom
-at their ends, and OpenStructure crashed on them. So before computing lDDT we
-keep only standard amino acids.
+RMSD, TM-score and GDT_TS are computed with TMscore, lDDT with OpenStructure.
 
-## Does the evaluation compute correctly?
+## Rotated ground truth
 
-Random predictions show that the whole thing runs, but not whether the numbers
-are right. So we prepared predictions with a known answer: reference structures
-with every coordinate shifted by random noise with standard deviation σ. We
-expect perfect scores without noise, an RMSD of about √3·σ, and every metric
-getting worse as the noise grows.
+The rotation and shift are drawn by `random_rigid_transform` in
+`evaluation/controls.py`:
 
-Means over 500 proteins:
+- draws a random 3×3 matrix and takes the orthogonal matrix Q from its QR
+  decomposition; an orthogonal matrix keeps all distances and angles,
+- multiplies the columns of Q by the signs of the diagonal of R, so that every
+  rotation is equally likely,
+- checks the determinant of Q: −1 means a mirror reflection, +1 a valid
+  rotation,
+- if it is a reflection, flips one column of Q, which turns it into a rotation,
+- draws one random shift of up to 50 Å along each axis, applied to the whole
+  protein.
+
+We never mirror a protein, because its mirror image is a different molecule:
+it would be built from D- instead of L-amino acids, with helices twisted the
+other way. A rotated and shifted protein is still the same structure, so it
+must get perfect scores.
+
+## Ground truth with noise
+
+The noisy copies are generated in `evaluation/controls.py`, separately for each
+standard deviation σ = 0, 1, 2, 4 and 8 Å:
+
+- `main` loops over the σ values and writes each level to its own folder,
+- `write_noisy_copy` goes through the CA atoms of the reference one by one
+  (each CA represents one amino acid),
+- with the `--rigid` option it first applies the rotation and shift drawn by
+  `random_rigid_transform`, the same for the whole protein,
+- then for every atom separately it draws noise for each of the three
+  coordinates from a normal distribution with mean 0 and standard deviation σ,
+  and adds it to the atom's position.
+
+The rotation and shift move the protein as a rigid body and keep its shape;
+the noise moves every atom differently, so it distorts the shape. The larger
+σ, the worse the scores should be, and RMSD should be about √3·σ, because
+the noise acts along three axes.
+
+## Results
+
+Means over 500 test proteins:
 
 | | RMSD [Å] | TM-score | GDT_TS | lDDT |
 |:--|--:|--:|--:|--:|
-| σ = 0 Å | 0 | 1 | 1 | 1 |
-| σ = 1 Å | 1.72 | 0.86 | 0.75 | 0.66 |
-| σ = 2 Å | 3.44 | 0.70 | 0.52 | 0.44 |
-| σ = 4 Å | 6.88 | 0.46 | 0.28 | 0.24 |
-| σ = 8 Å | 13.75 | 0.23 | 0.10 | 0.10 |
-| random predictor | 26.21 | 0.11 | 0.05 | 0.09 |
+| ground truth, rotated and shifted | 0.0004 | 1 | 1 | 1 |
+| ground truth, noise σ = 1 Å | 1.72 | 0.86 | 0.75 | 0.66 |
+| ground truth, rotated and shifted, noise σ = 1 Å | 1.72 | 0.86 | 0.75 | 0.66 |
+| ground truth, noise σ = 2 Å | 3.44 | 0.70 | 0.52 | 0.44 |
+| ground truth, noise σ = 4 Å | 6.88 | 0.46 | 0.28 | 0.24 |
+| ground truth, noise σ = 8 Å | 13.75 | 0.23 | 0.10 | 0.10 |
+| dummy model | 26.2 | 0.105 | 0.051 | 0.085 |
 
 ![Metrics as a function of noise](figures/m4_controls.png)
 
-Everything matches our expectations. RMSD follows the theoretical curve and
-the metrics decrease steadily with noise. The metrics also clearly measure
-different things: at 2 Å of noise TM-score still says "same fold", while lDDT
-drops below 0.5. TM-score judges the overall shape and lDDT the fine detail,
-which is why it is worth looking at both. We also computed lDDT with our own
-code and the result matches OpenStructure.
+![Metric distributions for the dummy model](figures/m4_random_hist.png)
 
-## Random predictor
+The rotated ground truth gets perfect scores, with or without noise the
+position does not change the result. The tiny RMSD comes from rounding, as the
+PDB format stores coordinates to 0.001 Å. With noise all metrics get steadily
+worse, and RMSD matches √3·σ. The dummy model scores as random structures
+should: no protein exceeds the TM-score threshold of 0.17.
 
-The predictor from the previous stage places atoms at random, regardless of
-the sequence. All 500 proteins were evaluated successfully.
+## How to reproduce
 
-| | RMSD [Å] | TM-score | GDT_TS | lDDT |
-|:--|--:|--:|--:|--:|
-| mean | 26.2 | 0.105 | 0.051 | 0.085 |
-| median | 25.3 | 0.110 | 0.042 | 0.088 |
-| best | 14.5 | 0.149 | 0.312 | 0.170 |
-
-![Metric distributions for the random predictor](figures/m4_random_hist.png)
-
-![Metrics versus protein length](figures/m4_random_vs_length.png)
-
-What this shows:
-- Random structures have nothing in common with real ones. No protein exceeds
-  the random-similarity threshold of TM-score.
-- The scores depend on protein length. The random cloud of atoms always has a
-  similar size, while real proteins grow with length. So these numbers should
-  not be compared with results reported in the literature for other datasets.
-- The highest GDT_TS values belong to very short peptides. They are so small
-  that some atoms fall within the 8 Å threshold by chance.
-- The vertical groups of points in the plots are proteins from the same
-  cluster. We took 10 proteins from each cluster, often the same protein from
-  different PDB entries.
-
-## Limitations
-
-- The same protein appears in the test set several times, so it weighs more in
-  the mean than the others.
-- For some proteins less than half of the sequence is visible in the crystal.
-  We can only evaluate what is visible.
-- Proteins longer than 1024 residues are penalized for the missing part. This
-  comes from the predictor, not from the evaluation.
-- We only evaluate the protein backbone, i.e. CA atoms, not the side chains.
-
-## How to reproduce these results
-
-1. Install the project dependencies:
-   ```sh
-   uv sync
-   ```
-2. Install the evaluation tools. This script compiles TMscore and pulls
-   OpenStructure as a Docker image, so Docker must be running:
-   ```sh
-   scripts/install_tools.sh
-   ```
-3. Download the test protein structures from the PDB, about 7 minutes:
-   ```sh
-   uv run python utils/download_structures.py test
-   ```
-4. Extract the reference structures from them:
-   ```sh
-   uv run python utils/extract_chains.py test
-   ```
-5. Run the random predictor on the test sequences:
-   ```sh
-   uv run python -m predictor.predict data/fasta/test.fasta --seed 0 -o outputs/m4/random.pdb
-   ```
-6. Prepare the noisy control predictions:
-   ```sh
-   uv run python -m evaluation.controls data/chains/test outputs/m4/controls --sigmas 0 1 2 4 8
-   ```
-7. Compute the metrics for the random predictor and for every noise level:
-   ```sh
-   uv run python -m evaluation.evaluate outputs/m4/random_models data/chains/test -o results/m4/random.csv
-   for s in 0 1 2 4 8; do
-       uv run python -m evaluation.evaluate outputs/m4/controls/noise_$s data/chains/test -o results/m4/noise_$s.csv
-   done
-   ```
-8. Draw the plots:
-   ```sh
-   uv run python scripts/plot_m4.py
-   ```
-
-Steps 4 to 8 are run in one go by `scripts/run_m4.sh`. For lDDT, the
-predictions and reference structures must be inside the project folder,
-because Docker cannot see the system's temporary files.
+```sh
+scripts/install_tools.sh                          # TMscore + OpenStructure (Docker)
+uv run python utils/download_structures.py test   # test structures from the PDB
+scripts/run_m4.sh                                 # reference chains, predictions, controls, metrics, plots
+```

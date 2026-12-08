@@ -95,8 +95,8 @@ def main() -> None:
     plot_random(random_details)
 
     table = pd.DataFrame({f"σ = {s:g} Å": load(f"noise_{s:g}")[METRICS].mean() for s in sigmas()}).T
-    table.loc["losowy predyktor"] = random_mean
-    table["RMSD teoria √3·σ"] = [f"{3 ** 0.5 * s:.3f}" for s in sigmas()] + ["–"]
+    table.loc["random predictor"] = random_mean
+    table["RMSD theory √3·σ"] = [f"{3 ** 0.5 * s:.3f}" for s in sigmas()] + ["–"]
     print(table.round(3).to_markdown())
     print()
     print(random_details[METRICS + ["coverage"]].describe().round(3).to_markdown())

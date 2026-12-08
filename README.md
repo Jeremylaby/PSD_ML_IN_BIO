@@ -250,7 +250,8 @@ scripts/run_m4.sh
 ```
 
 Extracts the test reference chains, runs the random predictor (seed 0), creates
-control predictions (reference + Gaussian noise, `evaluation/controls.py`) and
+control predictions (reference + Gaussian noise, and the reference randomly
+rotated and shifted, `evaluation/controls.py`) and
 evaluates all of them into `results/m4/`, then draws the figures in
 `docs/figures/` (`scripts/plot_m4.py`).
 
